@@ -1,9 +1,11 @@
 import argparse
 import ast
+import csv
 import math
 import os
 import logging
 import re
+import tempfile
 import pandas as pd
 from get_configs import get_config
 from coordinate_parser.parser import parse_coordinate
@@ -15,7 +17,12 @@ from geo_utils import get_lat_long_unit
 from sql_csv_utils import SqlCsvTools
 
 class LlamaClean:
-    # A standalone zero is a placeholder only in descriptive text fields.
+    # LLM field sections sometimes remain embedded in an earlier CSV cell.
+    FIELD_MARKER_PATTERN = re.compile(
+        r'<<\s*##\s*([A-Za-z_][A-Za-z0-9_]*)\s*##\s*>>'
+    )
+
+    # Standalone zero and U are placeholders only in descriptive text fields.
     # Keep valid zeros in coordinates, elevations, identifiers, and flags.
     TEXT_COLUMNS = frozenset({
         "country", "stateProvince", "locality", "LocalityName",
@@ -37,18 +44,20 @@ class LlamaClean:
         self.clean_llamaframe()
 
 
-    @staticmethod
-    def clean_artifact_value(value, *, zero_is_empty=False):
+    @classmethod
+    def clean_artifact_value(cls, value, *, zero_is_empty=False):
         """Return pd.NA for artifact-only cells; retain punctuation in real text.
 
         The existing removal of {...}, <...>, and ##...## content is retained.
-        zero_is_empty must only be enabled for descriptive text fields.
+        zero_is_empty enables descriptive-field placeholders (zero and U).
         """
         if pd.isna(value):
             return pd.NA
 
         # Decode escaped quotes/tags, nonbreaking spaces, and similar entities.
         text = unescape(str(value))
+        # Treat the literal backslash-n artifact like an actual line break.
+        text = text.replace(r"\n", " ")
         text = re.sub(r"[\u200b-\u200d\u2060\ufeff]", "", text)
 
         # Repeatedly remove nested enclosed artifacts, as in the original cleaner.
@@ -75,25 +84,87 @@ class LlamaClean:
         if placeholder in {
             "empty", "empty string", "none", "null", "nan", "na", "n/a",
             "n.a", "unknown", "unkown", "not available", "not provided",
-            "not recorded", "not specified", "no data",
+            "not recorded", "not specified", "no data", "undefined",
         }:
             return pd.NA
 
-        if zero_is_empty and re.fullmatch(r"0+(?:\.0+)?", placeholder):
+        if zero_is_empty and (
+            placeholder == "u" or re.fullmatch(r"0+(?:\.0+)?", placeholder)
+        ):
             return pd.NA
 
         return text
 
-    def clean_text_fields(self):
-        """Recheck descriptive fields after renaming and database lookups."""
-        for column in self.record_full.columns:
-            if column in self.TEXT_COLUMNS:
-                self.record_full[column] = self.record_full[column].map(
-                    lambda value: self.clean_artifact_value(value, zero_is_empty=True)
-                )
+    def recover_embedded_fields(self):
+        """Move labelled LLM sections into their columns before removing tags.
 
-    def remove_artifacts(self):
-        """Clean string columns before parsing; clear text-only zero placeholders."""
+        Text before the first marker belongs to the original cell. Existing
+        nonempty destination values are preserved; conflicting values raise
+        an error rather than silently discarding either interpretation.
+        """
+        metadata = {"status", "source", "text", "elapsed"}
+        columns = [column for column in self.record_full.columns if column not in metadata]
+        names = {column.casefold(): column for column in columns}
+
+        def unwrap(value):
+            value = value.strip()
+            if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+                value = value[1:-1].replace('""', '"')
+            return value.strip()
+
+        for index, row in self.record_full.iterrows():
+            updates = {}
+            recovered = []
+            for column in columns:
+                value = row[column]
+                if not isinstance(value, str):
+                    continue
+                text = unescape(value)
+                markers = list(self.FIELD_MARKER_PATTERN.finditer(text))
+                if not markers:
+                    continue
+
+                updates[column] = unwrap(text[:markers[0].start()])
+                for position, marker in enumerate(markers):
+                    label = marker.group(1).casefold()
+                    # Protocol terminator, not specimen data.
+                    if label == "completed":
+                        continue
+                    if label not in names:
+                        raise ValueError(
+                            f"Unknown embedded field {marker.group(1)!r} "
+                            f"for {row.get('source', index)!r}"
+                        )
+                    end = markers[position + 1].start() if position + 1 < len(markers) else len(text)
+                    recovered.append((names[label], unwrap(text[marker.end():end])))
+
+            # Resolve after extracting every cell's prefix, so a destination
+            # containing further sections is not mistaken for an existing value.
+            for column, value in recovered:
+                cleaned = self.clean_artifact_value(value, zero_is_empty=column in self.TEXT_COLUMNS)
+                if pd.isna(cleaned):
+                    continue
+                current = self.clean_artifact_value(
+                    updates.get(column, row[column]), zero_is_empty=column in self.TEXT_COLUMNS,
+                )
+                if pd.notna(current) and current != cleaned:
+                    raise ValueError(
+                        f"Conflicting embedded values for {column!r} "
+                        f"in {row.get('source', index)!r}: {current!r} versus {cleaned!r}"
+                    )
+                if pd.isna(current):
+                    updates[column] = value
+
+            for column, value in updates.items():
+                self.record_full.at[index, column] = value
+
+    def clean_text_fields(self):
+        """Clean every string cell, preserving numeric and boolean values.
+
+        Run both before parsing/combining and after renaming/database lookups.
+        TEXT_COLUMNS controls whether standalone zero and U mean empty;
+        ordinary artifact cleanup applies to all string cells.
+        """
         string_columns = self.record_full.select_dtypes(
             include=["object", "string"]
         ).columns
@@ -102,8 +173,12 @@ class LlamaClean:
             self.record_full[column] = self.record_full[column].map(
                 lambda value: self.clean_artifact_value(
                     value, zero_is_empty=column in self.TEXT_COLUMNS,
-                )
+                ) if isinstance(value, str) else value
             )
+
+    def remove_artifacts(self):
+        """Clean string columns before parsing; clear text-only zero placeholders."""
+        self.clean_text_fields()
 
         for column in ["utmNorthing", "utmEasting"]:
             self.record_full[column] = self.record_full[column].apply(clean_numeric_column)
@@ -643,24 +718,11 @@ class LlamaClean:
         self.record_full = self.record_full[final_columns]
 
     def combine_habitat_and_taxa(self, habitat, associated_taxa):
-        """Combine habitat and taxa, excluding record dumps and duplicates."""
+        """Combine cleaned habitat and taxa, excluding duplicates."""
 
         def clean(value):
-            if detect_is_empty(value):
-                return ""
-
-            text = re.sub(r"\s+", " ", str(value)).strip()
-
-            # Treat punctuation-only values such as "" as empty.
-            if not any(character.isalnum() for character in text):
-                return ""
-
-            # Reject the record-dump pattern shown in your examples:
-            # four or more consecutive empty quoted fields.
-            if re.search(r'(?:^|\s)(?:""\s+){3,}""(?=\s|$)', text):
-                return ""
-
-            return text
+            value = self.clean_artifact_value(value, zero_is_empty=True)
+            return "" if pd.isna(value) else value
 
         habitat = clean(habitat)
         associated_taxa = clean(associated_taxa)
@@ -783,7 +845,48 @@ class LlamaClean:
             self.record_full["locality_habitat_overlap"] > 0.20
         )
 
+    def write_validated_csv(self, output_path):
+        """Publish only a CSV that reads back with identical rows and cells."""
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", newline="", suffix=".csv",
+                dir=os.path.dirname(os.path.abspath(output_path)), delete=False,
+            ) as temporary:
+                temporary_path = temporary.name
+                self.record_full.to_csv(
+                    temporary, index=False, sep=",", quotechar='"',
+                    quoting=csv.QUOTE_ALL, doublequote=True, lineterminator="\n",
+                )
+
+            with open(temporary_path, encoding="utf-8", newline="") as saved:
+                reader = csv.reader(saved, delimiter=",", quotechar='"', strict=True)
+                if next(reader, None) != list(self.record_full.columns):
+                    raise ValueError("CSV export validation failed: header mismatch")
+
+                for row_number, values in enumerate(
+                    self.record_full.itertuples(index=False, name=None), start=2
+                ):
+                    expected = ["" if pd.isna(value) else str(value) for value in values]
+                    if next(reader, None) != expected:
+                        raise ValueError(
+                            f"CSV export validation failed at record {row_number}: "
+                            "saved cells differ from the cleaned data"
+                        )
+
+                if next(reader, None) is not None:
+                    raise ValueError("CSV export validation failed: unexpected extra records")
+
+            os.replace(temporary_path, output_path)
+            temporary_path = None
+        finally:
+            if temporary_path is not None and os.path.exists(temporary_path):
+                os.remove(temporary_path)
+
     def clean_llamaframe(self):
+
+        # Recover named sections while their field boundaries still exist.
+        self.recover_embedded_fields()
 
         # remove llm artifacts.
         self.remove_artifacts()
@@ -839,7 +942,7 @@ class LlamaClean:
 
         self.compare_locality_and_habitat()
 
-        self.record_full.to_csv(output_path, index=False)
+        self.write_validated_csv(output_path)
 
         logging.info(f"Cleaned CSV written to: {output_path}")
 
