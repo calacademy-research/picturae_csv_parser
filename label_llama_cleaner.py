@@ -841,7 +841,7 @@ class LlamaClean:
 
         # printing dir
 
-        output_path = self.output_dir + f"{os.path.sep}{os.path.basename(self.csv_path)}_output.csv"
+        output_path = self.output_dir / f"{Path(self.csv_path).stem}_output.csv"
 
         self.record_full.to_csv(output_path, index=False)
 
