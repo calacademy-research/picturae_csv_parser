@@ -2,6 +2,7 @@ import pandas as pd
 import time_utils
 from collections import defaultdict
 import os
+from pathlib import Path
 from get_configs import get_config
 from string_utils import remove_non_numerics, detect_is_empty
 import numpy as np
@@ -16,19 +17,25 @@ import re
 from label_reconciliations.core import run_on_dataframe
 from coordinate_parser.parser import parse_coordinate
 from geo_utils import get_lat_long_unit
+from directory_utils import fetch_dirs, verify_dirs
 
-
-# https://pypi.org/project/coordinate-parser/
 
 class NfnCsvCreate:
-    def __init__(self, coll, input_file,  model,  logging_level, hemisphere):
+    def __init__(self, config, input_file,  model,  logging_level, hemisphere):
 
         self.logger = logging.getLogger("NfnCreatePicturae")
         self.logger.setLevel(logging_level)
 
-        self.config = get_config(coll)
+        self.config = get_config(config)
 
-        self.input_file = input_file
+        self.input_dir, self.output_dir = fetch_dirs("nfn")
+        verify_dirs("nfn")
+
+        if not input_file:
+            raise ValueError("An NFN classification CSV filename is required")
+        self.input_file = Path(os.path.abspath(self.input_dir / Path(input_file).expanduser()))
+        if self.input_file.is_relative_to(self.input_dir):
+            self.output_dir /= self.input_file.parent.relative_to(self.input_dir)
 
         self.row = None
         self.index = None
@@ -43,11 +50,12 @@ class NfnCsvCreate:
 
         self.hemisphere = hemisphere
 
-        self.model = model
+        self.model = model or os.environ.get("OLLAMA_MODEL") or getattr(self.config, "OLLAMA_MODEL", None)
 
         # writing out uncleaned df for testing purposes
+        self.output_dir.mkdir(parents=True, exist_ok=True)
         self.master_csv.to_csv(
-            f"nfn_csv{os.path.sep}nfn_csv_output{os.path.sep}uncleaned_nfn_{time_utils.get_pst_time_now()}.csv",
+            self.output_dir / f"uncleaned_nfn_{time_utils.get_pst_time_now()}.csv",
             sep=',',
             quoting=csv.QUOTE_ALL,
             index=False
@@ -55,23 +63,16 @@ class NfnCsvCreate:
 
     def read_in_prompt(self, filepath):
         """reads in prompts from .txt files"""
-        with open(f"{filepath}", "r", encoding="utf-8") as f:
+        with (Path.cwd() / filepath).open("r", encoding="utf-8") as f:
             prompt = f.read()
         return prompt
 
     def read_and_concat_csvs(self):
-        """reads in and concatenates all csvs in the nfn csv folder"""
-        csv_folder = self.config.NFN_CSV_FOLDER
-        if not os.path.exists(csv_folder):
-            raise FileNotFoundError(f"The folder {csv_folder} does not exist.")
-
-        csv_file = os.path.join(csv_folder, self.input_file)
-
-        self.logger.info(f"Found {self.input_file} CSV in {csv_folder}")
-
-        master_csv = pd.read_csv(csv_file, dtype=str, low_memory=False)
-
-        return master_csv
+        """Read the selected NFN classification export and preserve identifiers as strings."""
+        if not self.input_file.is_file():
+            raise FileNotFoundError(f"NFN classification CSV does not exist: {self.input_file}")
+        self.logger.info("Reading NFN CSV %s", self.input_file)
+        return pd.read_csv(self.input_file, dtype=str, low_memory=False)
 
     def parse_json_cell(self, cell):
         """Splits JSON into columns, numbering only coordinate-related fields."""
@@ -127,7 +128,6 @@ class NfnCsvCreate:
 
 
     def rename_columns(self):
-
         col_dict = self.config.NFN_COL_DICT
         # Filter the dictionary to only include columns present in the original master_csv
         existing_columns = self.master_csv.columns
@@ -148,7 +148,7 @@ class NfnCsvCreate:
 
     def remove_records(self):
         """remove_records: removes potential problem records before cleaning.
-          Includes double transcriptions, banned user names."""
+          Includes double transcriptions, banned usernames."""
         # Removing blacklist records
         blacklist = self.config.NFN_BLACKLIST
 
@@ -369,6 +369,8 @@ class NfnCsvCreate:
 
     def send_to_llm(self, user_input, system_prompt):
         """building block function which posts the llm api request"""
+        if not self.model:
+            raise ValueError("NFN text cleanup needs an Ollama model. Pass --model NAME or set OLLAMA_MODEL.")
         url = f"{self.ollama_url}/api/chat"
 
         try:
@@ -486,7 +488,7 @@ class NfnCsvCreate:
             return math.nan
 
     def flag_failed_numeric_conversion(self, row, matches):
-        """flags rows where not all the verbatim lat longs converted succesfully to
+        """flags rows where not all the verbatim lat longs converted successfully to
            numeric lat longs for manual review
         """
         verb_count = 0
@@ -528,11 +530,11 @@ class NfnCsvCreate:
             lon_v = f'long_verbatim_{i}'
             if lat_v in self.master_csv.columns:
                 self.master_csv[f'lat_numeric_{i}'] = self.master_csv[lat_v].apply(
-                    lambda x: self._safe_parse_coord(x, coord_type="latitude"))
+                    lambda x: self._safe_parse_coord(x, coord_type="latitude", hemisphere=self.hemisphere))
                 existing_columns.append(f'lat_numeric_{i}')
             if lon_v in self.master_csv.columns:
                 self.master_csv[f'long_numeric_{i}'] = self.master_csv[lon_v].apply(
-                    lambda x: self._safe_parse_coord(x, coord_type="longitude"))
+                    lambda x: self._safe_parse_coord(x, coord_type="longitude", hemisphere=self.hemisphere))
                 existing_columns.append(f'long_numeric_{i}')
 
         return self.master_csv[existing_columns].copy()
@@ -701,7 +703,7 @@ class NfnCsvCreate:
             if col == group_by:
                 continue
             ctype = column_assignment.get(col, "text")  # default fallback
-            column_types.append(f"{col}:{ctype}")
+            column_types.append(f"{col}: {ctype}")
 
         return column_types
 
@@ -786,14 +788,13 @@ class NfnCsvCreate:
             "LatLongMethod",
         ]
 
-        # repositioning the columns after datum for readibility
+        # repositioning the columns after datum for readability
 
         columns = [col for col in self.rec_df.columns if col not in move_columns]
         position = columns.index("Datum") + 1
         columns[position:position] = move_columns
 
         self.rec_df = self.rec_df[columns]
-
 
     def run_all_methods(self):
         """master function which runs each cleaning step"""
@@ -809,11 +810,9 @@ class NfnCsvCreate:
         self.clean_trs_utm_llm()
         self.clean_habitat_specimen_description_llm()
 
-        os.makedirs(f"nfn_csv{os.path.sep}nfn_csv_output", exist_ok=True)
+        output_base_name = self.input_file.stem
 
-        output_base_name = os.path.splitext(os.path.basename(self.input_file))[0]
-
-        self.summary_path = f"nfn_csv{os.path.sep}nfn_csv_output{os.path.sep}{output_base_name}_summary.html"
+        self.summary_path = str(self.output_dir / f"{output_base_name}_summary.html")
 
         self.master_csv.drop(columns=['classification_id', 'Remarks', 'Text1'], inplace=True, errors="ignore")
 
@@ -835,7 +834,7 @@ class NfnCsvCreate:
                                         }, inplace=True)
 
         self.master_csv.to_csv(
-            f"nfn_csv{os.path.sep}nfn_csv_output{os.path.sep}{output_base_name}_unreconciled.csv",
+            self.output_dir / f"{output_base_name}_unreconciled.csv",
             sep=',',
             quoting=csv.QUOTE_ALL,
             index=False
@@ -850,7 +849,7 @@ class NfnCsvCreate:
         self.add_coord_classifiers()
 
         self.rec_df.to_csv(
-            f"nfn_csv{os.path.sep}nfn_csv_output{os.path.sep}{output_base_name}_reconciled.csv",
+            self.output_dir / f"{output_base_name}_reconciled.csv",
             sep=',',
             quoting=csv.QUOTE_ALL,
             index=False
@@ -884,9 +883,12 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    logging.basicConfig(level=getattr(logging, args.log_level.upper()))
+    log_levels = ("WARNING", "INFO", "DEBUG")
+    log_level = log_levels[min(args.verbose, len(log_levels) - 1)]
+    logging.basicConfig(level=log_level)
 
-    picturae_csv_instance = NfnCsvCreate(coll=args.collection, input_file=args.input_file,
-                                         logging_level=args.log_level,
+    picturae_csv_instance = NfnCsvCreate(config=args.collection, input_file=args.input_file,
+                                         logging_level=log_level,
                                          hemisphere=args.hemisphere, model=args.model)
+
     picturae_csv_instance.run_all_methods()

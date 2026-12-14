@@ -7,6 +7,7 @@ import argparse
 import csv
 import os.path
 import shutil
+import tempfile
 
 from taxon_parse_utils import *
 from gen_import_utils import *
@@ -26,7 +27,8 @@ import numpy as np
 import geopandas as gpd
 from postGIS.post_gis_search import GadmLookup
 from geo_utils import apply_crs_exceptions
-
+from pathlib import Path
+from directory_utils import fetch_dirs, verify_dirs
 
 class IncorrectTaxonError(Exception):
     pass
@@ -37,7 +39,11 @@ class InvalidFilenameError(Exception):
 
 
 class CsvCreatePicturae:
-    def __init__(self, config, tnrs_ignore, logging_level, verify_region, family_ignore=False):
+    def __init__(self, config, tnrs_ignore, logging_level, verify_region, family_ignore):
+
+        self.input_dir, self.output_dir = fetch_dirs("picturae")
+        verify_dirs("picturae")
+        # Keep the verbatim-date sidecar in one location across single-date and folder runs.
         self.tnrs_ignore = str_to_bool(tnrs_ignore)
         self.verify_region = str_to_bool(verify_region)
         self.family_ignore = family_ignore
@@ -71,9 +77,7 @@ class CsvCreatePicturae:
 
         self.manifest_list = []
 
-        self.path_prefix = self.picturae_config.PREFIX
-
-        self.dir_path = self.picturae_config.DATA_FOLDER + f"{os.sep}csv_batch"
+        self.path_prefix = os.path.join(self.picturae_config.PREFIX, "")
 
         # setting up alternate csv tools connections
         self.sql_csv_tools = SqlCsvTools(config=self.picturae_config, logging_level=self.logger.getEffectiveLevel())
@@ -91,73 +95,103 @@ class CsvCreatePicturae:
         for param in init_list:
             setattr(self, param, None)
 
+    @staticmethod
+    def _batch_date(csv_path):
+        """Read YYYYMMDD from a SHEET or COVER filename."""
+        match = re.search(r"(?<!\d)(\d{8})(?!\d)", csv_path.stem)
+        if match:
+            return match.group(1)
+        digits = re.sub(r"\D", "", csv_path.stem)
+        return digits if len(digits) == 8 else None
 
-    def copy_manifest_from_delivery(self, sheet_list):
-        """copies the raw image manifest into the dest folder"""
+    def copy_manifest_from_delivery(self, sheet_list, cached_manifests=None):
+        """Find each selected sheet's local manifest or copy it from delivery."""
+        cached_manifests = cached_manifests or {}
+        manifests = []
         for filename in sheet_list:
-            batch_date = remove_non_numerics(os.path.basename(filename))
-            batch_folder = f"CP1_{batch_date}_BATCH_0001"
-            manifest_path = f"{self.picturae_config.PREFIX}{os.sep}{batch_folder}{os.sep}{batch_folder}.csv"
-            dest_path = f"{self.dir_path}{os.sep}{batch_folder}.csv"
-            if not os.path.isfile(dest_path):
-                try:
-                    shutil.copy(manifest_path, dest_path)
-                except Exception as e:
-                    raise InvalidFilenameError(f"Batch manfiest not found in delivery: {e}")
+            sheet = self.input_dir / filename
+            date = self._batch_date(sheet)
+            if not date:
+                raise InvalidFilenameError(f"No batch date in {sheet}")
+            batch = f"CP1_{date}_BATCH_0001"
+            name = f"{batch}.csv"
+            destination = sheet.parent / name
+            root_copy = self.input_dir / name
+            matches = cached_manifests.get(name.lower(), [])
+            if destination.is_file():
+                manifests.append(destination)
+            elif root_copy.is_file():
+                manifests.append(root_copy)
+            elif len(matches) == 1:
+                manifests.append(matches[0])
+            elif matches:
+                raise InvalidFilenameError(f"Multiple local manifests for {batch}: {matches}")
             else:
-                continue
-
-
-
+                source = Path(self.path_prefix) / batch / name
+                try:
+                    # Publish only a complete copy if the delivery mount goes offline.
+                    with tempfile.TemporaryDirectory(dir=sheet.parent) as staging:
+                        temporary = Path(staging) / "manifest.tmp"
+                        shutil.copy(source, temporary)
+                        temporary.replace(destination)
+                except OSError as exc:
+                    raise InvalidFilenameError(f"Cannot copy {source} to {destination}: {exc}") from exc
+                manifests.append(destination)
+        return manifests
 
     def file_present(self):
-        """file_present:
-           checks if correct filepaths in working directory,
-           checks if file is on input date
-           checks if file folder is present.
-           uses self.use_date to decide which folders to check
-           args:
-                none
-        """
+        """Pair SHEET and COVER files by date and load only their manifests."""
+        target = self.input_dir
+        selected_date = None
+        scan_dir = target
+        if target.is_file():
+            selected_date = self._batch_date(target)
+            if target.suffix.lower() != ".csv" or "sheet" not in target.stem.lower() or not selected_date:
+                raise InvalidFilenameError(f"Expected a dated SHEET CSV, for example 20250919_SHEET.csv: {target}")
+            scan_dir = self.input_dir
 
-        to_current_directory()
+        batches = {}
+        cached_manifests = {}
+        for entry in sorted(scan_dir.rglob("*")):
+            if entry.suffix.lower() != ".csv" or not entry.is_file():
+                continue
+            name = entry.name.lower()
+            if "sheet" in name:
+                role = "sheet"
+            elif "cover" in name:
+                role = "cover"
+            elif name.startswith("cp1_") and "_batch_" in name:
+                cached_manifests.setdefault(name, []).append(entry)
+                continue
+            else:
+                continue
+            date = self._batch_date(entry)
+            if selected_date and (date != selected_date or (role == "sheet" and entry != target)):
+                continue
+            if not date:
+                raise InvalidFilenameError(f"No batch date in {entry}")
+            batches.setdefault(date, {"sheet": [], "cover": []})[role].append(entry)
 
-        if not os.path.isdir(self.dir_path):
-            raise ValueError("picturae csv subdirectory not present")
+        if not batches:
+            raise InvalidFilenameError(f"No dated SHEET/COVER CSVs found in {scan_dir}")
 
-        self.sheet_list = []
-        self.cover_list = []
-        self.manifest_list = []
+        self.sheet_list, self.cover_list = [], []
+        for date, files in sorted(batches.items()):
+            sheets, covers = files["sheet"], files["cover"]
+            if selected_date:
+                # Prefer a COVER beside the explicitly selected sheet.
+                covers = [p for p in covers if p.parent == target.parent] or covers
+            if len(sheets) != 1 or len(covers) != 1:
+                raise InvalidFilenameError(
+                    f"Expected one SHEET and one COVER for {date} in {scan_dir}. "
+                    f"Found {len(sheets)} SHEET and {len(covers)} COVER: {sheets + covers}"
+                )
+            self.sheet_list.append(sheets[0])
+            self.cover_list.append(covers[0])
 
-        for root, dirs, files in os.walk(self.dir_path):
-            for file in files:
-                file_string = file.lower()
-                full_path = os.path.abspath(os.path.join(root, file))
-                if "sheet" in file_string:
-                    self.sheet_list.append(full_path)
-                elif "cover" in file_string:
-                    self.cover_list.append(full_path)
-                else:
-                    self.logger.info(f"csv {file} file does not fit format, skipping")
-
-        sheet_count = len(self.sheet_list)
-        cover_count = len(self.cover_list)
-
-        self.logger.info("Sheet and Cover CSVs exist!")
-
-        # copy manifests
-        self.copy_manifest_from_delivery(self.sheet_list)
-
-        for root, dirs, files in os.walk(self.dir_path):
-            for file in files:
-                if "batch" in file.lower():
-                    self.manifest_list.append(os.path.abspath(os.path.join(root, file)))
-
-        manifest_count = len(self.manifest_list)
-        if not (sheet_count == cover_count == manifest_count):
-            raise ValueError(
-                f"CSV counts do not match: sheets={sheet_count}, covers={cover_count}, manifests={manifest_count}"
-            )
+        self.manifest_list = self.copy_manifest_from_delivery(self.sheet_list, cached_manifests)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.logger.info("Selected Picturae batch date(s): %s", ", ".join(sorted(batches)))
 
     def csv_read_path(self, csv_level: str):
         """Reads in CSV data for given level and date.
@@ -418,7 +452,7 @@ class CsvCreatePicturae:
         self.date_range = f"{batch_date_list.min()}_{batch_date_list.max()}"
 
         if len(unmarked_all) > 0:
-            unmarked_all.to_csv(f'picturae_csv/csv_batch/PIC_upload/spec_dup_{self.date_range}.csv',
+            unmarked_all.to_csv(self.output_dir / f"spec_dup_{self.date_range}.csv",
                                 quoting=csv.QUOTE_NONNUMERIC, index=False)
 
         unique_len = len(self.record_full)
@@ -528,9 +562,6 @@ class CsvCreatePicturae:
             + ".tif"
         )
 
-        # self.record_full.to_csv(f'picturae_csv/csv_batch/PIC_upload/master_db.csv',
-        #                        quoting=csv.QUOTE_NONNUMERIC, index=False)
-        #
         # self.logger.info("merged csv written")
 
     def fill_in_century(self):
@@ -893,7 +924,7 @@ class CsvCreatePicturae:
         source correction does not lose the original text.
         """
         overflow_path = os.path.join(
-            self.dir_path,
+            self.input_dir,
             "verbatim_date_overflow.csv"
         )
 
@@ -949,7 +980,7 @@ class CsvCreatePicturae:
         verbatim_date has been manually corrected in the source CSV.
         """
         overflow_path = os.path.join(
-            self.dir_path,
+            self.input_dir,
             "verbatim_date_overflow.csv"
         )
 
@@ -1893,9 +1924,12 @@ class CsvCreatePicturae:
         batch_list = list(set(self.record_full['CSV_batch']))
         headers = ["type", "folder_barcode", "CatalogNumber", "Family", "Barcode", "Timestamp", "Path"]
         full_manifest = pd.DataFrame(columns=headers)
+        local_manifests = {Path(item).stem.lower(): item for item in self.manifest_list}
         # reads and concatenates each imaging manifest from the path
         for batch in batch_list:
-            path_to_csv = f"{self.path_prefix}{batch}{path.sep}{batch}.csv"
+            path_to_csv = Path(self.path_prefix) / batch / f"{batch}.csv"
+            if not path_to_csv.is_file():
+                path_to_csv = local_manifests.get(batch.lower(), path_to_csv)
             batch_manifest = pd.read_csv(path_to_csv, names=headers)
             full_manifest = pd.concat([full_manifest, batch_manifest], ignore_index=True)
 
@@ -1933,7 +1967,7 @@ class CsvCreatePicturae:
                                        'start_date_day', 'start_date_year', 'end_date_month',
                                        'end_date_day', 'end_date_year'], inplace=True)
 
-        file_path = f"picturae_csv{path.sep}csv_batch{path.sep}PIC_upload{path.sep}PIC_record_{self.date_range}.csv"
+        file_path = self.output_dir / f"PIC_record_{self.date_range}.csv"
 
         # quoting non-numerics/non-bools to prevent punctuation from splitting columns
         cols_to_quote = self.record_full.select_dtypes(include=['object']).columns

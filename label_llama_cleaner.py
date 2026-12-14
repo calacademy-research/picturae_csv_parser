@@ -5,6 +5,7 @@ import math
 import os
 import logging
 import re
+from pathlib import Path
 import tempfile
 import pandas as pd
 from get_configs import get_config
@@ -32,11 +33,17 @@ class LlamaClean:
     def __init__(self, csv_path: str, hemisphere: str = "NorthWest", config="Botany_PIC"):
         self.config = get_config(config)
         self.sql_csv_tools = SqlCsvTools(config=self.config)
-        self.csv_path = csv_path
+        requested = Path(csv_path).expanduser()
+        # Existing direct callers can also supply an explicit path from their working directory.
+        self.input_dir, self.output_dir = fetch_dirs("LabelLlama")
+        verify_dirs("LabelLlama")
+        if not requested.is_absolute() and not requested.is_file():
+            requested = self.input_dir / requested
+        self.csv_path = Path(os.path.abspath(requested))
         self.hemisphere = hemisphere
 
         self.record_full = pd.read_csv(
-            csv_path,
+            self.csv_path,
             dtype=str,
             low_memory=False,
         )
@@ -647,7 +654,7 @@ class LlamaClean:
         self.record_full.rename(
             columns={
                 # Habitat / locality
-                "Habitat": "Habitat",
+                "habitat": "habitat",
                 "occurrenceRemarks": "specimen_description",
                 "locality": "LocalityName",
 
@@ -683,7 +690,7 @@ class LlamaClean:
             "country",
             "stateProvince",
             "LocalityName",
-            "Habitat",
+            "habitat",
             "associatedTaxa",
             "specimen_description",
             "trs",
@@ -834,7 +841,7 @@ class LlamaClean:
             )
 
         localities = self.record_full["LocalityName"].map(normalize)
-        habitats = self.record_full["Habitat"].map(normalize)
+        habitats = self.record_full["habitat"].map(normalize)
 
         self.record_full["locality_habitat_overlap"] = [
             calculate_overlap(locality, habitat)
@@ -925,15 +932,18 @@ class LlamaClean:
         # Convert the single latitude/longitude pair.
         self.clean_coordinates()
 
-        output_directory = os.path.join("update_csv", "update_csv_test")
-
-        os.makedirs(output_directory, exist_ok=True)
-
-        input_basename = os.path.splitext(os.path.basename(self.csv_path))[0]
-
-        output_path = os.path.join(output_directory, f"{input_basename}_output.csv")
-
         self.parse_columns()
+
+        self.replace_locality_names_from_database()
+
+        # Also clean renamed/combined fields and values returned by the database.
+        self.clean_text_fields()
+
+        self.compare_locality_and_habitat()
+
+        # printing dir
+
+        output_path = self.output_dir / f"{Path(self.csv_path).stem}_output.csv"
 
         self.replace_locality_names_from_database()
 
