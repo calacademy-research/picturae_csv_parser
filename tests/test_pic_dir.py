@@ -19,18 +19,18 @@ class DirectoryTests(unittest.TestCase, TestingTools):
         self.test_csv_create_picturae = AltCsvCreatePicturae(logging_level='DEBUG')
 
         # create test directories
-        self.dir_path = f"{self.picturae_config.DATA_FOLDER}" + f"csv_batch_{self.md5_hash}"
+        self.input_path = f"{self.picturae_config.DATA_FOLDER}" + f"csv_batch_{self.md5_hash}"
 
-        self.test_csv_create_picturae.dir_path = self.dir_path
+        self.test_csv_create_picturae.dir_path = self.input_path
 
         if self._testMethodName == "test_missing_folder_raise_error":
             pass
         else:
 
-            expected_folder_path = self.dir_path + \
+            expected_folder_path = self.input_path + \
                                    self.picturae_config.CSV_FOLD + f"{self.md5_hash}" + "_BATCH_0001.csv"
 
-            expected_specimen_path = self.dir_path + \
+            expected_specimen_path = self.input_path + \
                                      self.picturae_config.CSV_SPEC + f"{self.md5_hash}" + "_BATCH_0001.csv"
 
 
@@ -61,7 +61,7 @@ class DirectoryTests(unittest.TestCase, TestingTools):
         """test_raise_specimen: tests whether correct value
            error is raised for missing specimen_csv"""
         # removing test path specimen
-        os.remove(self.dir_path + self.picturae_config.CSV_SPEC + f"{self.md5_hash}" + "_BATCH_0001.csv")
+        os.remove(self.input_path + self.picturae_config.CSV_SPEC + f"{self.md5_hash}" + "_BATCH_0001.csv")
         with self.assertRaises(ValueError) as cm:
             self.test_csv_create_picturae.file_present()
         self.assertEqual(str(cm.exception), "Count of Sheet CSVs and Cover CSVs do not match 0 != 1")
@@ -70,7 +70,7 @@ class DirectoryTests(unittest.TestCase, TestingTools):
         """test_raise_folder: tests whether correct value error
            is raised for missing folder_csv"""
         # removing test path folder
-        os.remove(self.dir_path + self.picturae_config.CSV_FOLD + f"{self.md5_hash}" + "_BATCH_0001.csv")
+        os.remove(self.input_path + self.picturae_config.CSV_FOLD + f"{self.md5_hash}" + "_BATCH_0001.csv")
         with self.assertRaises(ValueError) as cm:
             self.test_csv_create_picturae.file_present()
         self.assertEqual(str(cm.exception), "Count of Sheet CSVs and Cover CSVs do not match 1 != 0")
@@ -88,7 +88,7 @@ class DirectoryTests(unittest.TestCase, TestingTools):
             del self.test_csv_create_picturae
             # create test directories
 
-            expected_folder_path = self.dir_path + \
+            expected_folder_path = self.input_path + \
                                    self.picturae_config.CSV_FOLD + f"{self.md5_hash}" + "_BATCH_0001.csv"
 
             shutil.rmtree(os.path.dirname(expected_folder_path))

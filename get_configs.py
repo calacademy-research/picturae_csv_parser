@@ -7,8 +7,10 @@ from importlib import util
 COLLECTION_DIRS = {
     # 'COLLECTION_NAME': 'DIRECTORY_NAME',
     'Botany': 'botany',
-    'Botany_PIC': 'picturae_csv'
+    'iz': 'iz',
+    'ich': 'ich'
 }
+
 
 def get_config(config: str):
     """reads in collections module from python config file"""

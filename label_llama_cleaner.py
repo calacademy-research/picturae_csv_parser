@@ -14,6 +14,7 @@ from html import unescape
 from gen_import_utils import clean_numeric_column, clean_utm_zone, correct_swapped_utm
 from geo_utils import get_lat_long_unit
 from sql_csv_utils import SqlCsvTools
+from directory_utils import fetch_dirs, verify_dirs
 
 class LlamaClean:
     # A standalone zero is a placeholder only in descriptive text fields.
@@ -28,8 +29,8 @@ class LlamaClean:
         self.sql_csv_tools = SqlCsvTools(config=self.config)
         requested = Path(csv_path).expanduser()
         # Existing direct callers can also supply an explicit path from their working directory.
-        self.input_dir = self.config.INPUT_DIR.replace("<name>", "labelllama")
-        self.output_dir = self.config.OUTPUT_DIR.replace("<name>", "labelllama")
+        self.input_dir, self.output_dir = fetch_dirs("LabelLlama")
+        verify_dirs("LabelLlama")
         if not requested.is_absolute() and not requested.is_file():
             requested = self.input_dir / requested
         self.csv_path = Path(os.path.abspath(requested))

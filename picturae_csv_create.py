@@ -28,6 +28,7 @@ import geopandas as gpd
 from postGIS.post_gis_search import GadmLookup
 from geo_utils import apply_crs_exceptions
 from pathlib import Path
+from directory_utils import fetch_dirs, verify_dirs
 
 class IncorrectTaxonError(Exception):
     pass
@@ -38,14 +39,11 @@ class InvalidFilenameError(Exception):
 
 
 class CsvCreatePicturae:
-    def __init__(self, config, tnrs_ignore, logging_level, verify_region, family_ignore=False,):
-        self.input_path = config.INPUT_DIR.replace("<name>", "picturae")
-        self.output_dir = config.OUTPUT_DIR.replace("<name>", "picturae")
-        if not self.input_path.exists():
-            raise FileNotFoundError(f"Picturae input does not exist: {self.input_path}")
-        batch_dir = self.input_path if self.input_path.is_dir() else self.input_path.parent
+    def __init__(self, config, tnrs_ignore, logging_level, verify_region, family_ignore):
+
+        self.input_dir, self.output_dir = fetch_dirs("picturae")
+        verify_dirs("picturae")
         # Keep the verbatim-date sidecar in one location across single-date and folder runs.
-        self.dir_path = batch_dir
         self.tnrs_ignore = str_to_bool(tnrs_ignore)
         self.verify_region = str_to_bool(verify_region)
         self.family_ignore = family_ignore
@@ -111,14 +109,14 @@ class CsvCreatePicturae:
         cached_manifests = cached_manifests or {}
         manifests = []
         for filename in sheet_list:
-            sheet = self.dir_path / filename
+            sheet = self.input_dir / filename
             date = self._batch_date(sheet)
             if not date:
                 raise InvalidFilenameError(f"No batch date in {sheet}")
             batch = f"CP1_{date}_BATCH_0001"
             name = f"{batch}.csv"
             destination = sheet.parent / name
-            root_copy = self.dir_path / name
+            root_copy = self.input_dir / name
             matches = cached_manifests.get(name.lower(), [])
             if destination.is_file():
                 manifests.append(destination)
@@ -143,14 +141,14 @@ class CsvCreatePicturae:
 
     def file_present(self):
         """Pair SHEET and COVER files by date and load only their manifests."""
-        target = self.input_path
+        target = self.input_dir
         selected_date = None
         scan_dir = target
         if target.is_file():
             selected_date = self._batch_date(target)
             if target.suffix.lower() != ".csv" or "sheet" not in target.stem.lower() or not selected_date:
                 raise InvalidFilenameError(f"Expected a dated SHEET CSV, for example 20250919_SHEET.csv: {target}")
-            scan_dir = self.dir_path
+            scan_dir = self.input_dir
 
         batches = {}
         cached_manifests = {}
@@ -926,7 +924,7 @@ class CsvCreatePicturae:
         source correction does not lose the original text.
         """
         overflow_path = os.path.join(
-            self.dir_path,
+            self.input_dir,
             "verbatim_date_overflow.csv"
         )
 
@@ -982,7 +980,7 @@ class CsvCreatePicturae:
         verbatim_date has been manually corrected in the source CSV.
         """
         overflow_path = os.path.join(
-            self.dir_path,
+            self.input_dir,
             "verbatim_date_overflow.csv"
         )
 

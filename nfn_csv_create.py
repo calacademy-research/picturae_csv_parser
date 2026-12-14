@@ -17,18 +17,19 @@ import re
 from label_reconciliations.core import run_on_dataframe
 from coordinate_parser.parser import parse_coordinate
 from geo_utils import get_lat_long_unit
+from directory_utils import fetch_dirs, verify_dirs
 
 
 class NfnCsvCreate:
-    def __init__(self, coll, input_file,  model,  logging_level, hemisphere):
+    def __init__(self, config, input_file,  model,  logging_level, hemisphere):
 
         self.logger = logging.getLogger("NfnCreatePicturae")
         self.logger.setLevel(logging_level)
 
-        self.config = get_config(coll)
+        self.config = get_config(config)
 
-        self.input_dir = self.config.INPUT_DIR.replace("<name>", "nfn")
-        self.output_dir = self.config.INPUT_DIR.replace("<name>", "nfn")
+        self.input_dir, self.output_dir = fetch_dirs("nfn")
+        verify_dirs("nfn")
 
         if not input_file:
             raise ValueError("An NFN classification CSV filename is required")
@@ -127,7 +128,6 @@ class NfnCsvCreate:
 
 
     def rename_columns(self):
-
         col_dict = self.config.NFN_COL_DICT
         # Filter the dictionary to only include columns present in the original master_csv
         existing_columns = self.master_csv.columns
@@ -887,7 +887,7 @@ if __name__ == "__main__":
     log_level = log_levels[min(args.verbose, len(log_levels) - 1)]
     logging.basicConfig(level=log_level)
 
-    picturae_csv_instance = NfnCsvCreate(coll=args.collection, input_file=args.input_file,
+    picturae_csv_instance = NfnCsvCreate(config=args.collection, input_file=args.input_file,
                                          logging_level=log_level,
                                          hemisphere=args.hemisphere, model=args.model)
 
