@@ -16,7 +16,7 @@ from html import unescape
 from gen_import_utils import clean_numeric_column, clean_utm_zone, correct_swapped_utm
 from geo_utils import get_lat_long_unit
 from sql_csv_utils import SqlCsvTools
-
+from directory_utils import fetch_dirs, verify_dirs
 class LlamaClean:
     # LLM field sections sometimes remain embedded in an earlier CSV cell.
     FIELD_MARKER_PATTERN = re.compile(
