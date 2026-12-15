@@ -31,11 +31,6 @@ ASSEMBLER_DESTINATION = f'{sla}path{sla}to{sla}digileap_folder"'
 # standard input directories for clean client
 PROJECTS = ["LabelLlama", "picturae", "nfn"]
 
-INPUT_DIR = "csv_clean/<name>/input"
-
-OUTPUT_DIR = "csv_clean/<name>/output"
-
-
 # title substrings to seperate from agent names
 AGENT_FIRST_TITLES = []
 AGENT_LAST_TITLES = []
