@@ -47,7 +47,7 @@ class CsvCreatePicturae:
         self.tnrs_ignore = str_to_bool(tnrs_ignore)
         self.verify_region = str_to_bool(verify_region)
         self.family_ignore = family_ignore
-        self.picturae_config = config
+        self.picturae_config = get_config(config)
         self.specify_db_connection = SpecifyDb(self.picturae_config)
         self.image_client = ImageClient(config=self.picturae_config)
         self.logger = logging.getLogger("CsvCreatePicturae")
@@ -2037,7 +2037,7 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    pic_config = get_config("Botany_PIC")
+    pic_config = get_config("Botany")
 
     picturae_csv_instance = CsvCreatePicturae(config=pic_config, logging_level=args.log_level,
                                              tnrs_ignore=args.tnrs_ignore, verify_region=args.verify_region,
