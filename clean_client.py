@@ -12,7 +12,7 @@ def build_parser():
                         help="increase logging detail (repeat for debug)")
     parser = argparse.ArgumentParser(description=__doc__, parents=[common])
     sources = parser.add_subparsers(dest="source", required=True)
-    collection = parser.add_argument("-c", "--collection", choices=("Botany", "iz", "ich"))
+    collection = parser.add_argument("-c", "--collection", choices=("Botany", "iz", "ich"), required=True)
 
     pic = sources.add_parser("picturae", parents=[common], help="clean SHEET and COVER batches")
     pic.add_argument("-t", "--tnrs-ignore", "--tnrs_ignore", action="store_true",
