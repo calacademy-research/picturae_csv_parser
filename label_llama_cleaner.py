@@ -31,6 +31,20 @@ class LlamaClean:
         "habitat", "associatedTaxa", "occurrenceRemarks", "specimen_description",
     })
 
+    # Whole-cell placeholders and junk tokens the LLM emits in place of data.
+    # Compared casefolded, after stripping outer punctuation, so "(blank)",
+    # "[Any]", "#include", and "Hot." match "blank", "any", "include", "hot".
+    # None of the LLM output columns are booleans, so yes/no/true/false and
+    # a lone "N" are junk wherever they appear as the entire cell.
+    PLACEHOLDER_VALUES = frozenset({
+        # Original placeholders.
+        "empty", "empty string", "none", "null", "nan", "na", "n/a",
+        "n.a", "unknown", "unkown", "not available", "not provided",
+        "not recorded", "not specified", "no data", "undefined",
+        "tbd", "nx", "n", "false", "true", "yes", "no", "include",
+        "nullptr", "text not available", "hot", "blank", "abc", "any",
+    })
+
     def __init__(self, csv_path: str, hemisphere: str = "NorthWest", config="Botany_PIC"):
         self.config = get_config(config)
         self.sql_csv_tools = SqlCsvTools(config=self.config)
@@ -89,11 +103,7 @@ class LlamaClean:
         # Ignore outer punctuation only for the placeholder check. Keep the
         # original punctuation when the value contains meaningful text.
         placeholder = re.sub(r"^[\W_]+|[\W_]+$", "", text).casefold()
-        if placeholder in {
-            "empty", "empty string", "none", "null", "nan", "na", "n/a",
-            "n.a", "unknown", "unkown", "not available", "not provided",
-            "not recorded", "not specified", "no data", "undefined",
-        }:
+        if placeholder in cls.PLACEHOLDER_VALUES:
             return pd.NA
 
         if zero_is_empty and (
