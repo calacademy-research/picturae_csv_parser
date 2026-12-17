@@ -13,13 +13,14 @@ import time
 import multiprocessing
 from get_configs import get_config
 
+
 class AssembleExpedition:
-    def __init__(self, csv_name, destination=None):
-        self.expedition_csv = pd.read_csv(os.path.join('nfn_csv', csv_name))
+    def __init__(self, csv_name, project, destination=None):
+        self.expedition_csv = pd.read_csv(os.path.join(f'csv_clean/{project}/input', csv_name))
         self.csv_name = os.path.basename(csv_name)
         self.expedition_name = os.path.splitext(self.csv_name)[0]
         self.sep = os.path.sep
-        self.config = get_config(config="Botany_PIC")
+        self.config = get_config(config="Botany")
         self.resized_prefix = self.config.RESIZED_PREFIX
         self.destination_path = destination
         if self.destination_path is None:
@@ -121,6 +122,9 @@ if __name__ == "__main__":
 
     parser.add_argument("-cn", "--csv_name", nargs="?", required=True,
                         help="Path of CSV to process", default=None)
+
+    parser.add_argument("-pr", "--project", required=True, nargs="?",
+                        help="project folder to take input from in csv clean", default=None)
 
     parser.add_argument("-ds", "--destination", nargs="?", required=False,
                         help="Destination directory for assembled batches", default=None)
