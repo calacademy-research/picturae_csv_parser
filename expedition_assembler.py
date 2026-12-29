@@ -131,6 +131,6 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    assemble_instance = AssembleExpedition(csv_name=args.csv_name, destination=args.destination)
+    assemble_instance = AssembleExpedition(csv_name=args.csv_name, project=args.project, destination=args.destination)
 
     assemble_instance.run_with_restarts()
