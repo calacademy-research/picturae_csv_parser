@@ -1,10 +1,10 @@
 """test case of the CsvCreatePicturae class which runs a reduced init method to use in unittests"""
-from picturae_csv_create import CsvCreatePicturae
+from picturae_clean import PicturaeClean
 from get_configs import get_config
 from specify_db import SpecifyDb
 import logging
 from image_client import ImageClient
-class AltCsvCreatePicturae(CsvCreatePicturae):
+class AltPicturaeClean(PicturaeClean):
     def __init__(self, logging_level):
         self.picturae_config = get_config(config="Botany_PIC")
         self.paths = ["test/path/folder"]

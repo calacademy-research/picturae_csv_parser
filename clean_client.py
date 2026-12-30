@@ -11,22 +11,22 @@ def build_parser():
     common.add_argument("-v", "--verbosity", action="count", default=argparse.SUPPRESS,
                         help="increase logging detail (repeat for debug)")
     parser = argparse.ArgumentParser(description=__doc__, parents=[common])
-    sources = parser.add_subparsers(dest="source", required=True)
+    projects = parser.add_subparsers(dest="project", required=True)
     collection = parser.add_argument("-c", "--collection", choices=("Botany", "iz", "ich"), required=True)
 
-    pic = sources.add_parser("picturae", parents=[common], help="clean SHEET and COVER batches")
+    pic = projects.add_parser("picturae", parents=[common], help="clean SHEET and COVER batches")
     pic.add_argument("-t", "--tnrs-ignore", "--tnrs_ignore", action="store_true",
-                     help="allow low TNRS scores (default: False)")
+                     default=False, help="allow low TNRS scores (default: False)")
     pic.add_argument("-f", "--family-ignore", "--family_ignore", action="store_true",
-                     help="skip missing-family validation")
+                     default=False, help="skip missing-family validation")
     pic.add_argument("-vr", "--verify-region", "--verify_region", action="store_true",
                      help="check region as well as country (default: True)")
 
-    nfn = sources.add_parser("nfn", parents=[common], help="clean an NFN classification export")
+    nfn = projects.add_parser("nfn", parents=[common], help="clean an NFN classification export")
     nfn.add_argument("input", help="classification CSV filename")
     nfn.add_argument("-m", "--model", help="Ollama model (also configurable with OLLAMA_MODEL)")
 
-    llama = sources.add_parser("labelllama", parents=[common], help="clean a LabelLlama OCR export")
+    llama = projects.add_parser("labelllama", parents=[common], help="clean a LabelLlama OCR export")
     llama.add_argument("input", help="OCR result CSV filename")
 
     for subparser in (nfn, llama):
@@ -46,14 +46,14 @@ def main(argv=None):
 
     # Import only the selected cleaner. Each has different service dependencies.
     if source == "picturae":
-        from picturae_csv_create import CsvCreatePicturae
-        CsvCreatePicturae(config=args.collection, tnrs_ignore=args.tnrs_ignore, family_ignore=args.family_ignore,
-                          verify_region=args.verify_region, logging_level=log_level)
+        from picturae_clean import PicturaeClean
+        PicturaeClean(config=args.collection, tnrs_ignore=args.tnrs_ignore, family_ignore=args.family_ignore,
+                      verify_region=args.verify_region, logging_level=log_level)
 
     elif source == "nfn":
-        from nfn_csv_create import NfnCsvCreate
-        cleaner = NfnCsvCreate(config=args.collection, input_file=args.input, model=args.model,
-                               hemisphere=args.hemisphere, logging_level=log_level)
+        from nfn_clean import NfnClean
+        cleaner = NfnClean(config=args.collection, input_file=args.input, model=args.model,
+                           hemisphere=args.hemisphere, logging_level=log_level)
         cleaner.run_all_methods()
 
     elif source == "labelllama":

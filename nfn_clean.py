@@ -20,7 +20,7 @@ from geo_utils import get_lat_long_unit
 from directory_utils import fetch_dirs, verify_dirs
 
 
-class NfnCsvCreate:
+class NfnClean:
     def __init__(self, config, input_file,  model,  logging_level, hemisphere):
 
         self.logger = logging.getLogger("NfnCreatePicturae")
@@ -887,8 +887,8 @@ if __name__ == "__main__":
     log_level = log_levels[min(args.verbose, len(log_levels) - 1)]
     logging.basicConfig(level=log_level)
 
-    picturae_csv_instance = NfnCsvCreate(config=args.collection, input_file=args.input_file,
-                                         logging_level=log_level,
-                                         hemisphere=args.hemisphere, model=args.model)
+    picturae_csv_instance = NfnClean(config=args.collection, input_file=args.input_file,
+                                     logging_level=log_level,
+                                     hemisphere=args.hemisphere, model=args.model)
 
     picturae_csv_instance.run_all_methods()

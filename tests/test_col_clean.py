@@ -1,7 +1,7 @@
 """tests the rename_cols function, to make sure correct column names are assigned"""
 import unittest
 import pandas as pd
-from .pic_csv_test_class import AltCsvCreatePicturae
+from .pic_csv_test_class import AltPicturaeClean
 from .testing_tools import TestingTools
 
 class ColNamesTest(unittest.TestCase, TestingTools):
@@ -11,7 +11,7 @@ class ColNamesTest(unittest.TestCase, TestingTools):
     def setUp(self):
         """creates dummy dataset with representative column names"""
         # initializing class
-        self.test_csv_create_picturae = AltCsvCreatePicturae(logging_level='DEBUG')
+        self.test_csv_create_picturae = AltPicturaeClean(logging_level='DEBUG')
         # creating dummy dataset
         numb_range = list(range(1, 101))
         column_names = ['CSV-BATCH', 'FOLDER-BARCODE',

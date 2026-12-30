@@ -2,7 +2,7 @@ import unittest
 import pandas as pd
 from unittest.mock import patch, MagicMock
 import numpy as np
-from .pic_csv_test_class import AltCsvCreatePicturae
+from .pic_csv_test_class import AltPicturaeClean
 from .testing_tools import TestingTools
 
 class TestDataFlagging(unittest.TestCase, TestingTools):
@@ -13,7 +13,7 @@ class TestDataFlagging(unittest.TestCase, TestingTools):
         # data for record_full DataFrame
 
         # Instance of the class where flag_missing_data resides
-        self.test_csv_create_picturae = AltCsvCreatePicturae(logging_level='DEBUG')
+        self.test_csv_create_picturae = AltPicturaeClean(logging_level='DEBUG')
 
         self.test_csv_create_picturae.record_full = pd.DataFrame({
             'Family': ['Asteraceae', 'Asteraceae', None, np.nan, 'Polemoniaceae'],

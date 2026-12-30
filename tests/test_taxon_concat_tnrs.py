@@ -1,7 +1,7 @@
 """tests for the taxon_concat and taxon_check_real function (using tnrs)"""
 import pandas as pd
 import unittest
-from .pic_csv_test_class import AltCsvCreatePicturae
+from .pic_csv_test_class import AltPicturaeClean
 from .testing_tools import TestingTools
 from taxon_tools.BOT_TNRS import iterate_taxon_resolve
 
@@ -12,7 +12,7 @@ class ConcatTaxonTests(unittest.TestCase, TestingTools):
     def setUp(self):
         """creates fake taxon columns in
            dummy dataset to test out taxon_concat string output"""
-        self.test_csv_pic = AltCsvCreatePicturae(logging_level='DEBUG')
+        self.test_csv_pic = AltPicturaeClean(logging_level='DEBUG')
 
         # jose Gonzalez is a real agent,
         # to make sure true matches are not added to list.
