@@ -1,6 +1,6 @@
 CSV parser
 =========
-This is combination of cleaning scripts and serves as a staging ground for pre-processing 
+This is a combination of cleaning scripts and serves as a staging ground for pre-processing 
 imports and updates to the specify database. The main cleaning scripts are called via clean_client.py.
 
 ## Setup
