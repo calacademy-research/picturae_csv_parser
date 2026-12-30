@@ -3,7 +3,7 @@ import unittest
 import pandas as pd
 import random
 from string_utils import remove_non_numerics
-from .pic_csv_test_class import AltCsvCreatePicturae
+from .pic_csv_test_class import AltPicturaeClean
 from .testing_tools import TestingTools
 
 
@@ -13,7 +13,7 @@ class DatabaseChecks(unittest.TestCase, TestingTools):
 
     def setUp(self):
         """Dynamically generate one real image path and two invalid paths for testing."""
-        self.test_csv_create_picturae = AltCsvCreatePicturae(logging_level='DEBUG')
+        self.test_csv_create_picturae = AltPicturaeClean(logging_level='DEBUG')
 
         # Get a random real record from the database
         sql = '''SELECT origFilename FROM attachment WHERE origFilename is NOT NULL and 

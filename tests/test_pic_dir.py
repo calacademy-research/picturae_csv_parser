@@ -2,7 +2,7 @@
 import unittest
 import shutil
 import os
-from .pic_csv_test_class import AltCsvCreatePicturae
+from .pic_csv_test_class import AltPicturaeClean
 from .testing_tools import TestingTools
 from get_configs import get_config
 
@@ -16,7 +16,7 @@ class DirectoryTests(unittest.TestCase, TestingTools):
         """setUP: unittest setup function creates empty csvs,
                   and folders for given test path"""
         # initializing
-        self.test_csv_create_picturae = AltCsvCreatePicturae(logging_level='DEBUG')
+        self.test_csv_create_picturae = AltPicturaeClean(logging_level='DEBUG')
 
         # create test directories
         self.input_path = f"{self.picturae_config.DATA_FOLDER}" + f"csv_batch_{self.md5_hash}"

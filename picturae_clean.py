@@ -38,7 +38,7 @@ class InvalidFilenameError(Exception):
     pass
 
 
-class CsvCreatePicturae:
+class PicturaeClean:
     def __init__(self, config, tnrs_ignore, logging_level, verify_region, family_ignore):
 
         self.input_dir, self.output_dir = fetch_dirs("picturae")
@@ -2021,9 +2021,8 @@ if __name__ == "__main__":
                         dest='verbose',
                         action='count')
 
-    parser.add_argument("-t", "--tnrs_ignore", nargs="?", required=True, help="True or False, choice to "
-                                                                              "ignore TNRS' matched name "
-                                                                              "for taxa that score < .99")
+    parser.add_argument("-t", "--tnrs-ignore", "--tnrs_ignore", action="store_true",
+                        default=False, help="allow low TNRS scores (default: False)")
 
     parser.add_argument("-f", "--family_ignore", action="store_true", default=False,
                         help="Skip missing-family validation (checked by default)")
@@ -2039,6 +2038,6 @@ if __name__ == "__main__":
 
     pic_config = get_config("Botany")
 
-    picturae_csv_instance = CsvCreatePicturae(config=pic_config, logging_level=args.log_level,
-                                             tnrs_ignore=args.tnrs_ignore, verify_region=args.verify_region,
-                                             family_ignore=args.family_ignore)
+    picturae_csv_instance = PicturaeClean(config=pic_config, logging_level=args.log_level,
+                                          tnrs_ignore=args.tnrs_ignore, verify_region=args.verify_region,
+                                          family_ignore=args.family_ignore)

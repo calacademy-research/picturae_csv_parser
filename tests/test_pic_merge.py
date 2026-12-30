@@ -5,7 +5,7 @@ import os
 import csv
 import pandas as pd
 
-from .pic_csv_test_class import AltCsvCreatePicturae
+from .pic_csv_test_class import AltPicturaeClean
 from .testing_tools import TestingTools
 from get_configs import get_config
 
@@ -25,7 +25,7 @@ class CsvReadMergeTests(unittest.TestCase, TestingTools):
         that have a small subset of representive real column names,
         so that test merges and uploads can be performed.
         """
-        self.test_csv_create_picturae = AltCsvCreatePicturae(logging_level='DEBUG')
+        self.test_csv_create_picturae = AltPicturaeClean(logging_level='DEBUG')
 
         self.dir_path = self.picturae_config.DATA_FOLDER + f"csv_batch_{self.md5_hash}"
         self.test_csv_create_picturae.dir_path = self.dir_path
